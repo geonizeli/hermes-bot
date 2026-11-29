@@ -20,6 +20,19 @@ bin/install-for-appimage  # build AppImage and install to ~/.local/bin/hermes-bo
 bin/install-for-macos     # build and install to ~/Applications + ~/bin
 ```
 
+On Windows (PowerShell):
+
+```powershell
+cargo test
+bin\build-for-windows.ps1    # portable zip in dist/, unpacked app in windows-dist/
+bin\install-for-windows.ps1  # build and install to %LOCALAPPDATA%\Programs + Start Menu
+```
+
+Windows needs Rust with the MSVC toolchain (Visual Studio Build Tools with
+"Desktop development with C++"). Sign-ins go to the Windows Credential
+Manager; settings live in `%APPDATA%\hermes-bot` and the media cache in
+`%LOCALAPPDATA%\hermes-bot`. Ctrl+W closes the window, Ctrl+Q or Alt+F4 quits.
+
 Needs `rust`. At run time: Vulkan (`vulkan-icd-loader` and a driver),
 `libxkbcommon`, `wayland` (or X11), `fontconfig`.
 

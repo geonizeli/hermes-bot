@@ -1,0 +1,59 @@
+name: Release Windows
+
+on:
+  release:
+    types: [published]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Zip version label (non-release runs)
+        required: false
+        default: ci-test
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Derive version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            tag="${{ github.event.release.tag_name }}"
+            version="${tag#v}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="ci-${GITHUB_SHA::7}"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Using version $version (event: ${{ github.event_name }})"
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build zip
+        shell: pwsh
+        run: ./bin/build-for-windows.ps1
+
+      - name: Upload zip to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Hermes_Bot-*-windows.zip
+
+      - name: Upload zip artifact (non-release test)
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hermes_Bot-Windows-${{ env.VERSION }}
+          path: dist/Hermes_Bot-*-windows.zip
+          retention-days: 5
