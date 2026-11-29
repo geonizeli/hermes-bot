@@ -1,9 +1,7 @@
 //! hermes-bot: chat with Hermes bots on remote Hermes servers.
 
-mod backend;
-mod ui;
-
 use gpui_kit::*;
+use hermes_bot::ui;
 
 actions!(hermes_bot, [Quit, CloseWindow]);
 
