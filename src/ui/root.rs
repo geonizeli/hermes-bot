@@ -44,6 +44,7 @@ impl RootView {
         let chat = cx.new(|cx| {
             ChatView::new(
                 state.clone(),
+                request.clone(),
                 move |bot, window, cx| edit_for_chat.update(cx, |d, cx| d.show(&bot, window, cx)),
                 window,
                 cx,
@@ -538,7 +539,7 @@ impl Render for RootView {
             .when(self.group_dialog.read(cx).open(), |d| d.child(self.group_dialog.clone()))
             .when(self.setup.read(cx).open, |d| d.child(self.setup.clone()))
             .when(self.edit.read(cx).open, |d| d.child(self.edit.clone()))
-            .when(self.request.read(cx).open, |d| d.child(self.request.clone()))
+            .when(self.request.read(cx).open && !self.request.read(cx).inline, |d| d.child(self.request.clone()))
             .children(confirm)
             .when_some(self.menu.as_ref(), |d, menu| d.child(menu.render(close_menu, cx)));
         let title_bar = client_decorated.then(|| {

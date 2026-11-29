@@ -284,6 +284,8 @@ const ANSWERABLE: &[&str] = &["approval", "clarify", "sudo", "secret", "vault.co
 pub struct RequestDialog {
     state: Entity<AppState>,
     pub open: bool,
+    /// Approvals and clarify questionnaires sit in the chat column, not a modal.
+    pub inline: bool,
     request_id: Value,
     method: String,
     params: Value,
@@ -306,6 +308,7 @@ impl RequestDialog {
         RequestDialog {
             state,
             open: false,
+            inline: false,
             request_id: Value::Null,
             method: String::new(),
             params: Value::Null,
@@ -344,10 +347,16 @@ impl RequestDialog {
             i.set_value("", window, cx);
             i.focus(window, cx);
         });
+        self.inline = matches!(method.as_str(), "approval" | "clarify");
         self.request_id = id;
         self.method = method;
         self.params = params;
         self.open = true;
+        if self.inline {
+            let state = self.state.clone();
+            state.read(cx).scroll_to_end();
+            cx.refresh_windows();
+        }
         cx.notify();
     }
 
@@ -355,6 +364,7 @@ impl RequestDialog {
         let id = std::mem::take(&mut self.request_id);
         self.state.update(cx, |s, _| s.answer_request(id, result));
         self.open = false;
+        self.inline = false;
         cx.notify();
     }
 
@@ -372,6 +382,9 @@ impl RequestDialog {
 
 impl Render for RequestDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.open {
+            return div().into_any_element();
+        }
         let c = colors(cx).clone();
         let p = self.params.clone();
         let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -430,13 +443,27 @@ impl Render for RequestDialog {
             .filter(|cs: &Vec<String>| !cs.is_empty())
             .unwrap_or_else(|| ["once", "session", "always", "deny"].map(str::to_string).to_vec());
 
+        let tight = self.inline;
+        let title_pad = if tight {
+            (px(14.), px(12.), px(6.), px(16.))
+        } else {
+            (px(20.), px(18.), px(10.), px(18.))
+        };
         let content = div()
             .flex()
             .flex_col()
-            .child(div().px(px(20.)).pt(px(18.)).pb(px(10.)).text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(
+                div()
+                    .px(title_pad.0)
+                    .pt(title_pad.1)
+                    .pb(title_pad.2)
+                    .text_size(px(if tight { 15. } else { 18. }))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
             .child(
                 ident("request-body")
-                    .px(px(20.))
+                    .px(title_pad.0)
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
@@ -460,8 +487,9 @@ impl Render for RequestDialog {
             )
             .child(
                 div()
-                    .px(px(20.))
-                    .py(px(16.))
+                    .px(title_pad.0)
+                    .pb(title_pad.3)
+                    .pt(px(if tight { 4. } else { 16. }))
                     .flex()
                     .flex_wrap()
                     .justify_end()
@@ -501,7 +529,24 @@ impl Render for RequestDialog {
                         })))
                     }),
             );
-        modal("request-dialog", 560., content, &c)
+        if self.inline {
+            ident("request-inline")
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .w_full()
+                        .rounded(c.radius)
+                        .bg(c.surface)
+                        .border_1()
+                        .border_color(c.border)
+                        .child(content),
+                )
+                .into_any_element()
+        } else {
+            modal("request-dialog", 560., content, &c).into_any_element()
+        }
     }
 }
 
