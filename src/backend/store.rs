@@ -1,7 +1,8 @@
 //! The server list (a JSON file) and each server's tokens (the keyring).
 //!
-//! Tokens go to the desktop's Secret Service keyring (GNOME Keyring,
-//! KWallet, KeePassXC…). Without one, they're kept in memory instead: signing
+//! Tokens go to the system keyring: the Secret Service (GNOME Keyring,
+//! KWallet, KeePassXC…) on Linux, the Keychain on macOS and the Credential
+//! Manager on Windows. Without one, they're kept in memory instead: signing
 //! in still works, and lasts until the app quits.
 
 use std::collections::HashMap;
@@ -71,12 +72,27 @@ impl Config {
     }
 }
 
+/// `$XDG_CONFIG_HOME/hermes-bot` (default `~/.config/hermes-bot`) on Linux
+/// and macOS; `%APPDATA%\hermes-bot` on Windows.
 fn config_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"))
+        .unwrap_or_else(default_config_base)
         .join("hermes-bot")
+}
+
+#[cfg(not(windows))]
+fn default_config_base() -> PathBuf {
+    std::env::home_dir().unwrap_or_default().join(".config")
+}
+
+#[cfg(windows)]
+fn default_config_base() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join("AppData").join("Roaming"))
 }
 
 pub fn config_path() -> PathBuf {

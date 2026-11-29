@@ -1,5 +1,6 @@
 //! Files and images attached to a message: picking (NSOpenPanel on macOS,
-//! xdg portal / zenity / kdialog on Linux), pasting (the clipboard, read by
+//! the common item dialog on Windows, xdg portal / zenity / kdialog on
+//! Linux), pasting (the clipboard, read by
 //! the bridge), uploading to the Bot Chat, and the `@image:` / `@file:`
 //! references Hermes keeps in the transcript.
 //!
@@ -69,14 +70,13 @@ pub fn image_extension(head: &[u8]) -> Option<&'static str> {
 
 /// A local path from a `file://` URL (drops, portal results) or a plain path.
 pub fn path_from_url(text: &str) -> Option<PathBuf> {
-    if let Ok(url) = url::Url::parse(text) {
-        if url.scheme() == "file" {
-            return url.to_file_path().ok();
-        }
-        return None;
-    }
+    // Checked first: `C:\...` would otherwise parse as a URL with scheme `c`.
     let path = PathBuf::from(text);
-    path.is_absolute().then_some(path)
+    if path.is_absolute() {
+        return Some(path);
+    }
+    let url = url::Url::parse(text).ok()?;
+    if url.scheme() == "file" { url.to_file_path().ok() } else { None }
 }
 
 pub fn from_path(id: u64, path: &Path) -> Result<Attachment, String> {
@@ -242,17 +242,17 @@ enum Wanted {
     Image,
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const IMAGE_MIMES: [&str; 5] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"];
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const IMAGE_GLOBS: &str = "*.png *.jpg *.jpeg *.webp *.gif *.bmp";
 
-/// Image extensions for the macOS file dialog filter.
-#[cfg(target_os = "macos")]
+/// Image extensions for the native (macOS / Windows) file dialog filter.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 
 /// Shown when no file chooser can open at all.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const NO_CHOOSER: &str = "No file chooser is available. Install xdg-desktop-portal with a backend \
      (xdg-desktop-portal-gtk, -gnome or -kde), or zenity. You can also drop or paste files into the chat.";
 
@@ -274,7 +274,7 @@ pub async fn pick_save_location(name: &str) -> Result<Option<PathBuf>, String> {
     pick_save(title, suggested).await
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 async fn pick_save(title: &str, suggested: &str) -> Result<Option<PathBuf>, String> {
     Ok(rfd::AsyncFileDialog::new()
         .set_title(title)
@@ -284,7 +284,7 @@ async fn pick_save(title: &str, suggested: &str) -> Result<Option<PathBuf>, Stri
         .map(|f| f.path().to_path_buf()))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 async fn pick_save(title: &str, suggested: &str) -> Result<Option<PathBuf>, String> {
     match save_with_portal(title, suggested).await {
         Ok(path) => Ok(path),
@@ -296,7 +296,7 @@ async fn pick_save(title: &str, suggested: &str) -> Result<Option<PathBuf>, Stri
 }
 
 /// The xdg portal's save dialog. Cancelling is `None`, not an error.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 async fn save_with_portal(title: &str, suggested: &str) -> Result<Option<PathBuf>, String> {
     use ashpd::desktop::file_chooser::SelectedFiles;
     let request = SelectedFiles::save_file()
@@ -314,7 +314,7 @@ async fn save_with_portal(title: &str, suggested: &str) -> Result<Option<PathBuf
 }
 
 /// zenity, then kdialog. `None` when neither is installed.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 async fn save_with_dialog_tool(title: &str, suggested: &str) -> Option<Result<Option<PathBuf>, String>> {
     for (program, args) in [("zenity", zenity_save_args(title, suggested)), ("kdialog", kdialog_save_args(title, suggested))] {
         let output = match tokio::process::Command::new(program).args(&args).output().await {
@@ -338,7 +338,7 @@ async fn save_with_dialog_tool(title: &str, suggested: &str) -> Option<Result<Op
     None
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn zenity_save_args(title: &str, suggested: &str) -> Vec<String> {
     vec![
         "--file-selection".to_string(),
@@ -349,7 +349,7 @@ fn zenity_save_args(title: &str, suggested: &str) -> Vec<String> {
     ]
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn kdialog_save_args(title: &str, suggested: &str) -> Vec<String> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     vec![
@@ -360,7 +360,7 @@ fn kdialog_save_args(title: &str, suggested: &str) -> Vec<String> {
     ]
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 async fn pick(wanted: Wanted, title: &str) -> Result<Vec<PathBuf>, String> {
     let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
     if wanted == Wanted::Image {
@@ -381,7 +381,7 @@ async fn pick(wanted: Wanted, title: &str) -> Result<Vec<PathBuf>, String> {
     Ok(paths)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 async fn pick(wanted: Wanted, title: &str) -> Result<Vec<PathBuf>, String> {
     match pick_with_portal(wanted, title).await {
         Ok(files) => Ok(files),
@@ -393,7 +393,7 @@ async fn pick(wanted: Wanted, title: &str) -> Result<Vec<PathBuf>, String> {
 }
 
 /// The xdg portal's chooser. Cancelling is an empty pick, not an error.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 async fn pick_with_portal(wanted: Wanted, title: &str) -> Result<Vec<PathBuf>, String> {
     use ashpd::desktop::file_chooser::{FileFilter, SelectedFiles};
     let mut request = SelectedFiles::open_file().title(title).modal(true).multiple(wanted == Wanted::Files);
@@ -409,7 +409,7 @@ async fn pick_with_portal(wanted: Wanted, title: &str) -> Result<Vec<PathBuf>, S
 }
 
 /// zenity, then kdialog. `None` when neither is installed.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 async fn pick_with_dialog_tool(wanted: Wanted, title: &str) -> Option<Result<Vec<PathBuf>, String>> {
     for (program, args) in [("zenity", zenity_args(wanted, title)), ("kdialog", kdialog_args(wanted, title))] {
         let output = match tokio::process::Command::new(program).args(&args).output().await {
@@ -428,7 +428,7 @@ async fn pick_with_dialog_tool(wanted: Wanted, title: &str) -> Option<Result<Vec
     None
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn zenity_args(wanted: Wanted, title: &str) -> Vec<String> {
     let mut args = vec!["--file-selection".to_string(), format!("--title={title}")];
     match wanted {
@@ -438,7 +438,7 @@ fn zenity_args(wanted: Wanted, title: &str) -> Vec<String> {
     args
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn kdialog_args(wanted: Wanted, title: &str) -> Vec<String> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let mut args = vec!["--title".to_string(), title.to_string(), "--getopenfilename".to_string(), home];
@@ -450,7 +450,7 @@ fn kdialog_args(wanted: Wanted, title: &str) -> Vec<String> {
 }
 
 /// The chosen paths, one per line.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn dialog_paths(stdout: &str) -> Vec<PathBuf> {
     stdout.lines().map(str::trim).filter(|l| !l.is_empty()).map(PathBuf::from).collect()
 }
@@ -467,14 +467,14 @@ mod tests {
         assert_eq!(image_extension(b"hello"), None);
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
     fn reads_dialog_tool_picks() {
         assert_eq!(dialog_paths("/tmp/a b.png\n/home/me/x.txt\n\n"), vec![PathBuf::from("/tmp/a b.png"), PathBuf::from("/home/me/x.txt")]);
         assert!(dialog_paths("").is_empty());
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
     fn asks_dialog_tools_for_the_right_save_path() {
         let zenity = zenity_save_args("Save file", "report.pdf");
@@ -485,7 +485,7 @@ mod tests {
         assert!(kdialog.last().unwrap().ends_with("/notes.txt"));
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
     fn asks_dialog_tools_for_the_right_files() {
         let zenity = zenity_args(Wanted::Files, "Attach files");
@@ -497,18 +497,27 @@ mod tests {
         assert!(!kdialog.contains(&"--multiple".to_string()));
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
-    fn mac_image_filter_lists_common_formats() {
+    fn native_image_filter_lists_common_formats() {
         assert!(IMAGE_EXTENSIONS.contains(&"png"));
         assert!(IMAGE_EXTENSIONS.contains(&"jpeg"));
         assert!(!IMAGE_EXTENSIONS.iter().any(|e| e.contains('*')));
     }
 
+    #[cfg(unix)]
     #[test]
     fn reads_drop_urls() {
         assert_eq!(path_from_url("file:///tmp/a%20b.png"), Some(PathBuf::from("/tmp/a b.png")));
         assert_eq!(path_from_url("/tmp/x"), Some(PathBuf::from("/tmp/x")));
+        assert_eq!(path_from_url("https://example.com/x"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_drop_urls() {
+        assert_eq!(path_from_url("file:///C:/Users/me/a%20b.png"), Some(PathBuf::from(r"C:\Users\me\a b.png")));
+        assert_eq!(path_from_url(r"C:\Users\me\x"), Some(PathBuf::from(r"C:\Users\me\x")));
         assert_eq!(path_from_url("https://example.com/x"), None);
     }
 

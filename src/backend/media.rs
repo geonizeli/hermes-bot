@@ -11,12 +11,27 @@ use sha2::{Digest, Sha256};
 use super::auth;
 use super::session::Session;
 
+/// `$XDG_CACHE_HOME/hermes-bot/media` (default `~/.cache/...`) on Linux and
+/// macOS; `%LOCALAPPDATA%\hermes-bot\media` on Windows.
 pub fn cache_dir() -> PathBuf {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
-    base.join("hermes-bot/media")
+        .unwrap_or_else(default_cache_base);
+    base.join("hermes-bot").join("media")
+}
+
+#[cfg(not(windows))]
+fn default_cache_base() -> PathBuf {
+    std::env::home_dir().unwrap_or_default().join(".cache")
+}
+
+#[cfg(windows)]
+fn default_cache_base() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join("AppData").join("Local"))
 }
 
 fn extension_for(mime: &str) -> &'static str {

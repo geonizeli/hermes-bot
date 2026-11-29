@@ -2,6 +2,7 @@
 /build/
 /dist/
 /macos-dist/
+/windows-dist/
 /.cargo-home/
 /.rustup-home/
 /.tools/

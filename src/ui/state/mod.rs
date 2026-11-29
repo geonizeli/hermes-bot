@@ -197,8 +197,15 @@ impl EventEmitter<AppEvent> for AppState {}
 /// How often the bots and groups are read again.
 const ROSTER_POLL: std::time::Duration = std::time::Duration::from_secs(5);
 
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const NO_KEYRING: &str = "There's no keyring to save your sign-in, so you'll need to sign in again after quitting. \
      Install and unlock a Secret Service keyring (GNOME Keyring, KWallet or KeePassXC) to stay signed in.";
+#[cfg(target_os = "macos")]
+const NO_KEYRING: &str = "The Keychain couldn't save your sign-in, so you'll need to sign in again after quitting. \
+     Unlock your login keychain to stay signed in.";
+#[cfg(target_os = "windows")]
+const NO_KEYRING: &str = "Windows Credential Manager couldn't save your sign-in, so you'll need to sign in again \
+     after quitting.";
 
 /// Text of a transcript message, whichever shape the server used.
 fn message_text(m: &Value) -> String {

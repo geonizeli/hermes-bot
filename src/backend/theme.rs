@@ -7,7 +7,9 @@
 //! itself after every change instead of trusting one inode. Under Hyprland
 //! the corners follow its rounding.
 
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -178,7 +180,7 @@ pub fn omarchy_current_dir() -> PathBuf {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
+    std::env::home_dir().unwrap_or_else(|| "/".into())
 }
 
 fn is_hex_color(value: &str) -> bool {
@@ -270,6 +272,7 @@ pub fn watch_palette(current_dir: PathBuf, on_change: impl Fn() + Send + 'static
 
 /// Hyprland's effective `decoration:rounding`, asked over its IPC socket.
 /// `None` outside Hyprland.
+#[cfg(unix)]
 pub fn hyprland_rounding() -> Option<i32> {
     let mut stream = UnixStream::connect(hyprland_socket_dir()?.join(".socket.sock")).ok()?;
     stream.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
@@ -285,6 +288,13 @@ pub fn parse_rounding(reply: &str) -> Option<i32> {
     (rounding >= 0).then_some(rounding as i32)
 }
 
+/// Hyprland only runs on Unix.
+#[cfg(not(unix))]
+pub fn hyprland_rounding() -> Option<i32> {
+    None
+}
+
+#[cfg(unix)]
 fn hyprland_socket_dir() -> Option<PathBuf> {
     let signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
     let runtime = std::env::var("XDG_RUNTIME_DIR").ok()?;
@@ -293,6 +303,10 @@ fn hyprland_socket_dir() -> Option<PathBuf> {
 
 /// Calls `on_change` whenever Hyprland reloads its config, which is when the
 /// rounding can change. Listens on the event socket rather than polling.
+#[cfg(not(unix))]
+pub fn watch_hyprland_config(_on_change: impl Fn() + Send + 'static) {}
+
+#[cfg(unix)]
 pub fn watch_hyprland_config(on_change: impl Fn() + Send + 'static) {
     let Some(dir) = hyprland_socket_dir() else { return };
     std::thread::spawn(move || {

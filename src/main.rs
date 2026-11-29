@@ -1,5 +1,8 @@
 //! hermes-bot: chat with Hermes bots on remote Hermes servers.
 
+// A GUI app: no console window behind it in Windows release builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use gpui_kit::*;
 use hermes_bot::ui;
 
@@ -30,6 +33,7 @@ fn bind_window_shortcuts(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("alt-f4", CloseWindow, None),
         KeyBinding::new("ctrl-q", Quit, None),
+        KeyBinding::new("ctrl-w", CloseWindow, None),
     ]);
     // macOS menu bar: Quit / Close pick up the keybindings above.
     cx.set_menus([
