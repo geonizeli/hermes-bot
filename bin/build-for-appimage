@@ -73,7 +73,11 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin"
 install -m755 "${ROOT}/target/release/hermes-bot" "$APPDIR/usr/bin/hermes-bot"
 
-ICON="${ROOT}/pkgbuild/hermes-bot-icon.png"
+# linuxdeploy accepts only standard icon sizes; the launcher master is often non-standard.
+ICON="${ROOT}/pkgbuild/icons/512x512/apps/hermes-bot.png"
+if [ ! -f "$ICON" ]; then
+  ICON="${ROOT}/pkgbuild/hermes-bot-icon.png"
+fi
 if [ ! -f "$ICON" ] && [ -f "${ROOT}/pkgbuild/hermes-bot.svg" ]; then
   ICON="${ROOT}/pkgbuild/hermes-bot.svg"
   if command -v rsvg-convert >/dev/null 2>&1; then
