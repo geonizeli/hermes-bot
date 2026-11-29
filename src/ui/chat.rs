@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::composer::Composer;
+use super::dialogs::RequestDialog;
 use super::markdown_view;
 use super::motion;
 use super::screen::ScreenView;
@@ -27,6 +28,7 @@ const PANEL_WIDTH: f32 = 320.;
 
 pub struct ChatView {
     state: Entity<AppState>,
+    request: Entity<RequestDialog>,
     pub(crate) composer: Entity<Composer>,
     pub(crate) screen: Entity<ScreenView>,
     screen_expanded: bool,
@@ -59,6 +61,7 @@ fn k(n: f64) -> String {
 impl ChatView {
     pub fn new(
         state: Entity<AppState>,
+        request: Entity<RequestDialog>,
         on_edit_bot: impl Fn(String, &mut Window, &mut App) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -78,6 +81,7 @@ impl ChatView {
             }),
             cx.observe(&screen, |_, _, cx| cx.notify()),
             cx.observe(&jobs_expanded, |_, _, cx| cx.notify()),
+            cx.observe(&request, |_, _, cx| cx.notify()),
             cx.subscribe_in(&edit_input, window, |this, _, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
                     this.save_edit(window, cx);
@@ -110,6 +114,7 @@ impl ChatView {
         });
         ChatView {
             state,
+            request,
             composer,
             screen,
             screen_expanded: false,
@@ -753,6 +758,8 @@ impl Render for ChatView {
             motion::rise_in(bar, "error-in", 8., motion::BASE)
         });
 
+        let show_request = self.request.read(cx).open && self.request.read(cx).inline;
+        let inline_request = show_request.then(|| div().w_full().px(px(24.)).pb(px(8.)).child(self.request.clone()));
         let composer = connected.then(|| {
             div()
                 .w_full()
@@ -771,6 +778,7 @@ impl Render for ChatView {
             .flex_col()
             .child(conversation_area)
             .children(error_bar)
+            .children(inline_request)
             .children(composer);
 
         let this = cx.entity().downgrade();
