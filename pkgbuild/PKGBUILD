@@ -1,5 +1,5 @@
 pkgname=hermes-bot
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Chat with Hermes bots on remote Hermes servers'
 arch=('x86_64' 'aarch64')
