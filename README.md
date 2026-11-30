@@ -5,6 +5,16 @@ It runs on Linux, macOS, and Windows. On Linux it fits in on Omarchy, where
 it can follow the live Omarchy theme. Rust core, GPUI interface. See
 [PLAN.md](PLAN.md) for scope and milestones.
 
+<p align="center">
+  <img src="docs/screenshots/chat_conversation.png" alt="Hermes Bot chatting on the dark theme" width="720">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/chat_empty.png" alt="Empty chat greeting" width="360">
+  &nbsp;
+  <img src="docs/screenshots/chat_light.png" alt="Hermes Bot on the light theme" width="360">
+</p>
+
 ## Develop
 
 ```sh
@@ -21,6 +31,12 @@ bin/install-for-macos     # build and install to ~/Applications + ~/bin (must ru
 ```
 
 Needs `rust`.
+
+Regenerate the screenshots above with:
+
+```sh
+cargo run --bin pr_screenshots --features devtools -- readme docs/screenshots
+```
 
 ### Linux
 
