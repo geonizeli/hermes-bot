@@ -130,13 +130,17 @@ pub fn jobs_panel(state: &Entity<AppState>, expanded: &Entity<HashSet<String>>, 
     let s = state.read(cx);
     let (refresh, close) = (state.clone(), state.clone());
     let open = expanded.read(cx).clone();
+    let busy = s.jobs_busy.clone();
+    let notice = s.jobs_notice.clone();
     let jobs: Vec<AnyElement> = s
         .jobs
         .iter()
         .enumerate()
         .map(|(ix, job)| {
             let text = |k: &str| job.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-            let key = Some(text("id")).filter(|k| !k.is_empty()).unwrap_or_else(|| ix.to_string());
+            let job_id = text("id");
+            let key = if job_id.is_empty() { ix.to_string() } else { job_id.clone() };
+            let acting = busy.get(&key).map(String::as_str);
             let is_open = open.contains(&key);
             let paused = job.get("paused").and_then(Value::as_bool).unwrap_or(false);
             let error = text("error");
@@ -220,10 +224,42 @@ pub fn jobs_panel(state: &Entity<AppState>, expanded: &Entity<HashSet<String>>, 
                             .child(div().w(px(76.)).flex_none().text_color(c.muted).child(k))
                             .child(div().flex_1().child(v))
                     }));
+                    let pause_label = match acting {
+                        Some("pause") => "Pausing…",
+                        Some("resume") => "Resuming…",
+                        _ if paused => "Resume",
+                        _ => "Pause",
+                    };
+                    let run_label = if acting == Some("run") { "Running…" } else { "Run now" };
+                    let enabled = acting.is_none();
+                    let verb = if paused { "resume" } else { "pause" };
                     d.child(motion::rise_in(rows, id("job-details-in", &key), -4., motion::BASE))
                     .when(!error.is_empty(), |d| d.child(div().pl(px(16.)).pt(px(4.)).text_size(px(12.)).text_color(c.danger).child(error.clone())))
                     .when(!text("prompt").is_empty(), |d| {
                         d.child(div().pl(px(16.)).pt(px(6.)).text_size(px(12.)).italic().text_color(c.muted).child(text("prompt")))
+                    })
+                    .when(!job_id.is_empty(), |d| {
+                        let (pause_state, run_state) = (state.clone(), state.clone());
+                        let (pause_id, run_id) = (job_id.clone(), job_id.clone());
+                        d.child(
+                            div()
+                                .pl(px(16.))
+                                .pt(px(8.))
+                                .flex()
+                                .gap(px(8.))
+                                .child(widgets::button(id("job-pause", &key), pause_label, false, enabled, &c).when(enabled, |b| {
+                                    b.on_click(move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        pause_state.update(cx, |s, cx| s.job_action(&pause_id, verb, cx));
+                                    })
+                                }))
+                                .child(widgets::button(id("job-run", &key), run_label, false, enabled, &c).when(enabled, |b| {
+                                    b.on_click(move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        run_state.update(cx, |s, cx| s.job_action(&run_id, "run", cx));
+                                    })
+                                })),
+                        )
                     })
                 })
                 .into_any_element()
@@ -261,6 +297,7 @@ pub fn jobs_panel(state: &Entity<AppState>, expanded: &Entity<HashSet<String>>, 
         .when(!s.jobs_error.is_empty(), |d| {
             d.child(div().m(px(16.)).text_size(px(13.)).text_color(c.danger).child(format!("Couldn't load jobs: {}", s.jobs_error)))
         })
+        .when(!notice.is_empty(), |d| d.child(div().mx(px(16.)).mt(px(12.)).text_size(px(13.)).text_color(c.danger).child(notice)))
         .child(
             ident("jobs-list")
                 .flex_1()

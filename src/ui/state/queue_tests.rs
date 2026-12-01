@@ -21,6 +21,34 @@ fn fake_gateway() -> (Arc<Gateway>, Requests) {
     fake_gateway_with(|_| json!({ "status": "streaming" }))
 }
 
+/// A gateway that answers each request with `reply(request)`, or with a
+/// JSON-RPC error when `reply` fails.
+fn fake_gateway_decided(reply: fn(&Value) -> Result<Value, (i64, &'static str)>) -> (Arc<Gateway>, Requests) {
+    let requests: Requests = Arc::default();
+    let seen = requests.clone();
+    let gateway = runtime().block_on(async move {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                let frame: Value = serde_json::from_str(&text).unwrap();
+                let response = match reply(&frame) {
+                    Ok(result) => json!({ "jsonrpc": "2.0", "id": frame["id"], "result": result }),
+                    Err((code, message)) => json!({ "jsonrpc": "2.0", "id": frame["id"], "error": { "code": code, "message": message } }),
+                };
+                seen.lock().unwrap().push(frame);
+                let _ = ws.send(Message::text(response.to_string())).await;
+            }
+        });
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Incoming>();
+        std::mem::forget(rx);
+        Gateway::connect_url(&format!("ws://127.0.0.1:{port}/api/ws"), tx).await.unwrap()
+    });
+    (gateway, requests)
+}
+
 /// A gateway that answers each request with `reply(request)`.
 pub(super) fn fake_gateway_with(reply: fn(&Value) -> Value) -> (Arc<Gateway>, Requests) {
     let requests: Requests = Arc::default();
@@ -198,6 +226,56 @@ fn queueing_while_idle_just_sends(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["text"], "hello");
     assert!(sent[0].get("queued").is_none(), "an ordinary send");
     assert!(queued_texts(&state, cx).is_empty());
+}
+
+#[gpui_kit::test]
+fn pausing_a_job_sends_it_and_shows_paused_at_once(cx: &mut TestAppContext) {
+    let (state, requests, _dir) = state(cx);
+    state.update(cx, |s, cx| {
+        s.jobs = vec![json!({"id": "j1", "title": "Daily brief", "paused": false})];
+        s.job_action("j1", "pause", cx);
+        s.job_action("j1", "pause", cx);
+    });
+    state.read_with(cx, |s, _| {
+        assert_eq!(s.jobs[0]["paused"], true, "the card pauses before the server answers");
+        assert_eq!(s.jobs_busy.get("j1").map(String::as_str), Some("pause"));
+    });
+    let sent = wait_for(&requests, "cron.manage", 1);
+    assert_eq!(sent, vec![json!({"action": "pause", "name": "j1", "profile": "default"})]);
+}
+
+#[gpui_kit::test]
+fn a_server_that_cant_run_a_job_says_so_and_keeps_the_list(cx: &mut TestAppContext) {
+    let (state, requests, _dir) = state_with(cx, fake_gateway_decided(|frame| match frame["params"]["action"].as_str() {
+        Some("run") => Err((4016, "unknown cron action: run")),
+        _ => Ok(json!({"success": true})),
+    }));
+    let jobs = vec![json!({"id": "j1", "title": "Daily brief", "paused": false})];
+    state.update(cx, |s, cx| {
+        s.jobs = jobs.clone();
+        s.job_action("j1", "run", cx);
+    });
+    let sent = wait_for(&requests, "cron.manage", 1);
+    assert_eq!(sent[0], json!({"action": "run", "name": "j1", "profile": "default"}));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        let ready = state.read_with(cx, |s, _| s.jobs_notice == crate::backend::cron::RUN_UNSUPPORTED && s.jobs_busy.is_empty());
+        if ready || Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    state.read_with(cx, |s, _| {
+        assert_eq!(s.jobs, jobs, "a refused run leaves the list alone");
+        assert_eq!(s.jobs_notice, crate::backend::cron::RUN_UNSUPPORTED);
+        assert!(s.jobs_error.is_empty());
+        assert!(s.error.is_empty(), "the chat's error bar stays clear");
+        assert!(s.jobs_busy.is_empty());
+    });
+    let cron = requests.lock().unwrap().iter().filter(|frame| frame["method"] == "cron.manage").count();
+    assert_eq!(cron, 1, "a refused run does not reload the list");
 }
 
 #[gpui_kit::test]
