@@ -215,6 +215,71 @@ pub fn capture_prompt_screenshots(out: &Path) {
     assert!(!shot.root.read_with(&shot.cx, |r, cx| r.request.read(cx).inline));
 }
 
+/// Offscreen PNGs of the scheduled-jobs panel: pause and run, then a paused
+/// job with the notice a server shows when it can't run one yet.
+pub fn capture_jobs_screenshots(out: &Path) {
+    std::fs::create_dir_all(out).expect("artifacts dir");
+    let next = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let last = (chrono::Utc::now() - chrono::Duration::hours(14)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let jobs = vec![
+        json!({
+            "id": "daily",
+            "title": "Daily brief",
+            "schedule": "0 9 * * 1-5",
+            "prompt": "Summarize overnight mail and today's calendar.",
+            "nextRunAt": next,
+            "lastRunAt": last,
+            "lastStatus": "ok",
+            "deliver": "chat",
+            "paused": false,
+        }),
+        json!({
+            "id": "weekly",
+            "title": "Weekly review",
+            "schedule": "0 17 * * 5",
+            "prompt": "Write the week's notes.",
+            "nextRunAt": "",
+            "lastRunAt": last,
+            "lastStatus": "ok",
+            "deliver": "chat",
+            "paused": true,
+        }),
+    ];
+
+    let mut shot = open_demo();
+    shot.state.update(&mut shot.cx, |s, cx| {
+        s.set_theme(ThemeChoice::Dark, cx);
+        s.load_transcript(conversation_rows());
+        s.jobs = jobs;
+        s.config.ui.side_panel_open = true;
+        s.config.ui.side_panel_tab = "jobs".into();
+        cx.notify();
+    });
+    expand_job(&mut shot, "daily");
+    screenshot(&mut shot.cx, shot.handle, &out.join("jobs_pause_and_run.png"));
+
+    shot.state.update(&mut shot.cx, |s, cx| {
+        s.jobs_notice = crate::backend::cron::RUN_UNSUPPORTED.into();
+        cx.notify();
+    });
+    expand_job(&mut shot, "weekly");
+    screenshot(&mut shot.cx, shot.handle, &out.join("jobs_paused_resume.png"));
+}
+
+fn expand_job(shot: &mut Shot, id: &str) {
+    let id = id.to_string();
+    shot.root.update(&mut shot.cx, |root, cx| {
+        root.chat.update(cx, |chat, cx| {
+            chat.jobs_expanded.update(cx, |set, cx| {
+                set.clear();
+                set.insert(id);
+                cx.notify();
+            });
+        });
+    });
+    shot.cx.run_until_parked();
+}
+
 /// Offscreen PNGs for the README: empty chat, a conversation (dark + light).
 pub fn capture_readme_screenshots(out: &Path) {
     std::fs::create_dir_all(out).expect("screenshots dir");
