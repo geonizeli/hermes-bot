@@ -3,6 +3,7 @@
 //! ```sh
 //! cargo run --bin pr_screenshots --features devtools -- prompts [outdir]
 //! cargo run --bin pr_screenshots --features devtools -- readme [outdir]
+//! cargo run --bin pr_screenshots --features devtools -- jobs [outdir]
 //! ```
 
 use std::env;
@@ -25,8 +26,9 @@ fn main() -> ExitCode {
     match kind.as_str() {
         "prompts" => hermes_bot::ui::devtools::capture_prompt_screenshots(&out),
         "readme" => hermes_bot::ui::devtools::capture_readme_screenshots(&out),
+        "jobs" => hermes_bot::ui::devtools::capture_jobs_screenshots(&out),
         other => {
-            eprintln!("usage: pr_screenshots [prompts|readme] [outdir]\nunknown kind: {other}");
+            eprintln!("usage: pr_screenshots [prompts|readme|jobs] [outdir]\nunknown kind: {other}");
             return ExitCode::FAILURE;
         }
     }

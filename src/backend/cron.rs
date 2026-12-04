@@ -1,9 +1,14 @@
-//! A bot's scheduled jobs (Hermes cron) from `cron.manage {action: "list"}`.
+//! A bot's scheduled jobs (Hermes cron) through `cron.manage`.
 //!
-//! Servers that honor `profile` answer with `scoped` set and only that bot's
-//! jobs. Older ones return one shared store; there, jobs belong to a bot by
-//! their `[bot:<name>]` name prefix and untagged jobs to `default`, the same
-//! rule the official desktop app uses.
+//! `list` is how the panel loads. `pause`, `resume`, and `run` take the job
+//! id as `name`, the same calls the official desktop makes. Servers that
+//! honor `profile` answer a list with `scoped` set and only that bot's jobs.
+//! Older ones return one shared store; there, jobs belong to a bot by their
+//! `[bot:<name>]` name prefix and untagged jobs to `default`.
+//!
+//! Current Hermes forwards `pause` and `resume` and rejects `run` with error
+//! 4016 (`unknown cron action`). The cron tool itself can run a job, so the
+//! panel still asks, and says so when this server can't.
 
 use serde_json::{Value, json};
 
@@ -61,7 +66,37 @@ pub fn jobs_for_bot(result: &Value, bot: &str) -> Vec<Value> {
                 "paused": paused,
             }))
         })
-        .collect()
+            .collect()
+}
+
+/// What a `run` looks like when this Hermes build doesn't forward it.
+pub const RUN_UNSUPPORTED: &str = "This Hermes server can't run a job from here yet. Pause and resume still work.";
+
+/// True when `cron.manage` refused `run` because the gateway doesn't know it.
+pub fn run_unsupported(action: &str, code: i64, message: &str) -> bool {
+    action == "run" && (code == 4016 || message.to_ascii_lowercase().contains("unknown cron action"))
+}
+
+/// Words for a failed `cron.manage` action. `4016` on `run` is the gateway
+/// not forwarding that action yet, which is worth a clearer sentence.
+pub fn action_failure(action: &str, code: i64, message: &str) -> String {
+    if run_unsupported(action, code, message) {
+        return RUN_UNSUPPORTED.to_string();
+    }
+    if message.is_empty() {
+        "Couldn't update the job.".into()
+    } else {
+        message.to_string()
+    }
+}
+
+/// A cron-tool failure carried inside a successful RPC: `error` set, or
+/// `success: false` with nothing else to say.
+pub fn body_failure(body: &Value) -> Option<String> {
+    if let Some(message) = body.get("error").and_then(Value::as_str).filter(|message| !message.is_empty()) {
+        return Some(message.to_string());
+    }
+    (body.get("success").and_then(Value::as_bool) == Some(false)).then(|| "Couldn't update the job.".to_string())
 }
 
 #[cfg(test)]
@@ -99,5 +134,21 @@ mod tests {
         assert_eq!(work[0]["error"], "boom");
         let default: Vec<_> = jobs_for_bot(&reply, "default").iter().map(|j| j["id"].clone()).collect();
         assert_eq!(default, vec![json!("1")]);
+    }
+
+    #[test]
+    fn a_refused_run_says_the_server_cant() {
+        assert_eq!(action_failure("run", 4016, "unknown cron action: run"), RUN_UNSUPPORTED);
+        assert_eq!(action_failure("run", 0, "Unknown cron action: run"), RUN_UNSUPPORTED);
+        assert!(!run_unsupported("pause", 4016, "unknown cron action: run"));
+        assert_eq!(action_failure("pause", 5023, "no such job"), "no such job");
+        assert_eq!(action_failure("pause", 0, ""), "Couldn't update the job.");
+    }
+
+    #[test]
+    fn a_tool_error_inside_the_reply_is_a_failure() {
+        assert_eq!(body_failure(&json!({"success": false, "error": "missing"})).as_deref(), Some("missing"));
+        assert_eq!(body_failure(&json!({"success": false})).as_deref(), Some("Couldn't update the job."));
+        assert_eq!(body_failure(&json!({"success": true, "job": {}})), None);
     }
 }

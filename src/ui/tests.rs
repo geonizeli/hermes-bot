@@ -332,6 +332,13 @@ fn the_side_panel_shows_jobs_and_the_screen(cx: &mut TestAppContext) {
     h.ui(cx, |w, cx| w.click("job-j1", cx));
     let expanded = h.root.read_with(cx, |r, cx| r.chat.read(cx).jobs_expanded.read(cx).contains("j1"));
     assert!(expanded);
+    h.ui(cx, |w, _| {
+        assert!(w.try_find("job-pause-j1").is_some(), "an open job offers Pause");
+        assert!(w.try_find("job-run-j1").is_some(), "an open job offers Run now");
+    });
+    h.ui(cx, |w, cx| w.click("job-pause-j1", cx));
+    let still_open = h.root.read_with(cx, |r, cx| r.chat.read(cx).jobs_expanded.read(cx).contains("j1"));
+    assert!(still_open, "the button click doesn't collapse the card");
 
     h.ui(cx, |w, cx| w.click("toggle-screen", cx));
     h.state.update(cx, |s, cx| {

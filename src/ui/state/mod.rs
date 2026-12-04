@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{Context, EventEmitter, ListAlignment, ListState, px};
 use serde_json::{Value, json};
@@ -125,6 +125,10 @@ pub struct AppState {
     pub jobs: Vec<Value>,
     pub jobs_loading: bool,
     pub jobs_error: String,
+    /// A pause, resume, or run that failed. Kept off the chat's error bar.
+    pub jobs_notice: String,
+    /// Job id → the action in flight (`pause`, `resume`, or `run`).
+    pub jobs_busy: HashMap<String, String>,
     /// `SessionLiveInfo` of the open Bot Chat (model, provider,
     /// reasoning_effort, fast…), Null before it exists.
     pub session_info: Value,
@@ -161,6 +165,8 @@ pub struct AppState {
     live_session: String,
     /// Bumped on every (re)connect so stale callbacks are ignored.
     generation: u64,
+    /// A list was asked for while one was already in flight.
+    jobs_stale: bool,
     /// Each bot's Bot Chat as the roster reports it (`canonical_session`),
     /// the fallback when a lookup answers empty.
     roster_chats: HashMap<String, String>,
@@ -355,6 +361,8 @@ impl AppState {
             jobs: Vec::new(),
             jobs_loading: false,
             jobs_error: String::new(),
+            jobs_notice: String::new(),
+            jobs_busy: HashMap::new(),
             session_info: Value::Null,
             models: Vec::new(),
             models_loading: false,
@@ -376,6 +384,7 @@ impl AppState {
             gateway: None,
             live_session: String::new(),
             generation: 0,
+            jobs_stale: false,
             roster_chats: HashMap::new(),
             roster_rows: HashMap::new(),
             running: HashMap::new(),
@@ -486,6 +495,10 @@ impl AppState {
         self.bots.clear();
         self.jobs.clear();
         self.jobs_error.clear();
+        self.jobs_notice.clear();
+        self.jobs_busy.clear();
+        self.jobs_stale = false;
+        self.jobs_loading = false;
         self.screen = Value::Null;
         self.screen_log.clear();
         self.active_session.clear();
@@ -1082,6 +1095,8 @@ impl AppState {
     pub(super) fn refresh_bot_extras(&mut self, cx: &mut Context<Self>) {
         self.jobs.clear();
         self.jobs_error.clear();
+        self.jobs_notice.clear();
+        self.jobs_busy.clear();
         self.refresh_jobs(cx);
         self.screen = Value::Null;
         self.screen_log.clear();
@@ -1643,16 +1658,20 @@ impl AppState {
 
     /// Reloads the active bot's scheduled jobs. Failures stay in `jobs_error`
     /// so the chat's own error bar isn't taken over by a background poll.
+    /// A request made while one is already out is remembered and sent when
+    /// that reply lands, so a pause during the poll isn't dropped.
     pub fn refresh_jobs(&mut self, cx: &mut Context<Self>) {
         let Some(gateway) = self.gateway.clone() else { return };
-        if self.jobs_loading {
-            return;
-        }
         let profile = self.active_bot.clone();
         if profile.is_empty() {
             return;
         }
+        if self.jobs_loading {
+            self.jobs_stale = true;
+            return;
+        }
         self.jobs_loading = true;
+        self.jobs_stale = false;
         let generation = self.generation;
         let queue = self.queue.clone();
         runtime().spawn(async move {
@@ -1661,20 +1680,90 @@ impl AppState {
                 .await;
             queue.queue(move |app, cx| {
                 app.jobs_loading = false;
+                let stale = std::mem::take(&mut app.jobs_stale);
+                let current = app.generation == generation && app.active_bot == profile;
+                // A newer list was asked for: this reply is already old.
+                if current && !stale {
+                    match result {
+                        Ok(reply) => match reply.get("error").and_then(Value::as_str).filter(|e| !e.is_empty()) {
+                            Some(e) => app.jobs_error = e.to_string(),
+                            None => {
+                                app.jobs_error.clear();
+                                app.jobs = cron::jobs_for_bot(&reply, &profile);
+                            }
+                        },
+                        Err(e) => app.jobs_error = e,
+                    }
+                }
                 cx.notify();
+                if stale {
+                    app.refresh_jobs(cx);
+                }
+            });
+        });
+        cx.notify();
+    }
+
+    /// Pauses, resumes, or runs one job (`cron.manage`). Pause and resume
+    /// flip the card immediately. A server that doesn't forward `run` (error
+    /// 4016) keeps the list and explains itself in `jobs_notice`.
+    pub fn job_action(&mut self, id: &str, action: &str, cx: &mut Context<Self>) {
+        if id.is_empty() || !matches!(action, "pause" | "resume" | "run") || self.jobs_busy.contains_key(id) {
+            return;
+        }
+        let Some(gateway) = self.gateway.clone() else { return };
+        let profile = self.active_bot.clone();
+        if profile.is_empty() {
+            return;
+        }
+        let id = id.to_string();
+        let action = action.to_string();
+        self.jobs_busy.insert(id.clone(), action.clone());
+        self.jobs_notice.clear();
+        if action == "pause" || action == "resume" {
+            let paused = action == "pause";
+            for job in &mut self.jobs {
+                if job.get("id").and_then(Value::as_str) == Some(id.as_str()) {
+                    job["paused"] = json!(paused);
+                }
+            }
+        }
+        let generation = self.generation;
+        let queue = self.queue.clone();
+        runtime().spawn(async move {
+            let result = gateway
+                .request_detailed("cron.manage", json!({ "action": action, "name": id, "profile": profile }), Duration::from_secs(60))
+                .await;
+            queue.queue(move |app, cx| {
+                app.jobs_busy.remove(&id);
                 if app.generation != generation || app.active_bot != profile {
+                    cx.notify();
                     return;
                 }
-                match result {
-                    Ok(reply) => match reply.get("error").and_then(Value::as_str).filter(|e| !e.is_empty()) {
-                        Some(e) => app.jobs_error = e.to_string(),
-                        None => {
-                            app.jobs_error.clear();
-                            app.jobs = cron::jobs_for_bot(&reply, &profile);
+                let unsupported = matches!(&result, Err(error) if cron::run_unsupported(&action, error.code, &error.message));
+                let failure = match &result {
+                    Err(error) => Some(cron::action_failure(&action, error.code, &error.message)),
+                    Ok(body) => cron::body_failure(body),
+                };
+                if let Some(message) = failure {
+                    app.jobs_notice = message;
+                    // The server didn't take the pause or resume, so put the card back.
+                    if action == "pause" || action == "resume" {
+                        let paused = action != "pause";
+                        for job in &mut app.jobs {
+                            if job.get("id").and_then(Value::as_str) == Some(id.as_str()) {
+                                job["paused"] = json!(paused);
+                            }
                         }
-                    },
-                    Err(e) => app.jobs_error = e,
+                    }
+                } else {
+                    app.jobs_notice.clear();
                 }
+                // 4016 on run isn't a change to refresh over; the list stays.
+                if !unsupported {
+                    app.refresh_jobs(cx);
+                }
+                cx.notify();
             });
         });
         cx.notify();
