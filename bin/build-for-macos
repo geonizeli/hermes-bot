@@ -16,7 +16,7 @@ esac
 
 DIST="${ROOT}/macos-dist"
 APP="${DIST}/Hermes Bot.app"
-BINARY="${ROOT}/target/release/hermes-bot"
+BINARY="$("$ROOT/bin/target-dir")/release/hermes-bot"
 ICON_PNG="${ROOT}/pkgbuild/hermes-bot-icon.png"
 
 rm -rf "$DIST"

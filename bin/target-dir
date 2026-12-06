@@ -1,0 +1,7 @@
+#!/bin/sh
+# Prints cargo's target directory (honors CARGO_TARGET_DIR and .cargo/config.toml).
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+cargo metadata --format-version 1 --no-deps \
+  | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p'

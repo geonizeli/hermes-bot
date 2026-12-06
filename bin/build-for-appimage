@@ -71,7 +71,7 @@ export LINUXDEPLOY_PLUGIN_DIR="$TOOLS_DIR"
 
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin"
-install -m755 "${ROOT}/target/release/hermes-bot" "$APPDIR/usr/bin/hermes-bot"
+install -m755 "$("$ROOT/bin/target-dir")/release/hermes-bot" "$APPDIR/usr/bin/hermes-bot"
 
 # linuxdeploy accepts only standard icon sizes; the launcher master is often non-standard.
 ICON="${ROOT}/pkgbuild/icons/512x512/apps/hermes-bot.png"
