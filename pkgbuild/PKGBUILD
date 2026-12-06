@@ -18,7 +18,7 @@ build() {
 
 package() {
   cd "$startdir/.."
-  install -Dm755 target/release/hermes-bot "$pkgdir/usr/bin/hermes-bot"
+  install -Dm755 "$(./bin/target-dir)/release/hermes-bot" "$pkgdir/usr/bin/hermes-bot"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   for size in 16 22 24 32 48 64 128 256 512; do
     install -Dm644 "$startdir/icons/${size}x${size}/apps/hermes-bot.png" \

@@ -48,6 +48,10 @@ name = "pr_screenshots"
 path = "src/bin/pr_screenshots.rs"
 required-features = ["devtools"]
 
+# Keep full debug info for this crate but none for dependencies: much smaller, faster debug builds.
+[profile.dev.package."*"]
+debug = false
+
 [dev-dependencies]
 gpui-kit = { version = "0.11.0", features = ["test-support"] }
 tempfile = "3.27.0"

@@ -18,7 +18,7 @@ it can follow the live Omarchy theme. Rust core, GPUI interface. See
 ## Develop
 
 ```sh
-bin/build                 # release binary into target/release/hermes-bot
+bin/build                 # release binary into <target dir>/release/hermes-bot
 bin/test                  # cargo test
 
 bin/build-for-archlinux   # pacman package under pkgbuild/
