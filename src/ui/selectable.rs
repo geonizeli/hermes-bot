@@ -137,10 +137,6 @@ impl Element for RichText {
         let projection = retained
             .handle
             .update_runs(&[TextSelectionRun::new(self.text.clone(), layout.clone(), bounds).with_document_order(self.order)], cx);
-        for range in projection.ranges().iter().flatten().cloned() {
-            paint_selection(&layout, range, self.selection, window);
-        }
-
         let over_link = hitbox.is_hovered(window) && self.link_at(window.mouse_position()).is_some();
         window.set_cursor_style(if over_link { CursorStyle::PointingHand } else { CursorStyle::IBeam }, hitbox);
         if let Some(on_link) = self.on_link.clone() {
@@ -172,6 +168,11 @@ impl Element for RichText {
             });
         }
         self.styled.paint(global_id, inspector_id, bounds, &mut (), &mut (), window, cx);
+        // After glyphs and highlight backgrounds; opaque inline-code fills were hiding
+        // selection when it was drawn underneath.
+        for range in projection.ranges().iter().flatten().cloned() {
+            paint_selection(&layout, range, self.selection, window);
+        }
     }
 }
 

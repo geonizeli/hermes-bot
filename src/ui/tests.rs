@@ -633,6 +633,28 @@ fn chat_text_can_be_selected_and_copied(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn inline_code_can_be_selected_and_copied(cx: &mut TestAppContext) {
+    let h = open(cx);
+    h.state.update(cx, |s, cx| {
+        s.load_transcript(vec![
+            json!({ "role": "user", "text": "hi" }),
+            json!({ "role": "assistant", "text": "Pick `selectme` now" }),
+        ]);
+        cx.notify();
+    });
+    h.focus_composer(cx);
+    let answer = h.state.read_with(cx, |s, _| s.rows[1].id);
+    let body = h.ui(cx, |w, _| w.find(super::widgets::id("answer", answer)).bounds());
+    let y = body.center().y;
+    h.ui(cx, |w, cx| {
+        w.drag(point(body.left() + px(17.), y), point(body.right() - px(4.), y), cx);
+        w.press("ctrl-c", cx);
+    });
+    let copied = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+    assert!(copied.contains("selectme"), "{copied:?}");
+}
+
+#[gpui_kit::test]
 fn links_in_answers_still_open_on_click(cx: &mut TestAppContext) {
     let h = open(cx);
     h.state.update(cx, |s, cx| {
